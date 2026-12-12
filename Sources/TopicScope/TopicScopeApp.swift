@@ -1,0 +1,96 @@
+import AppKit
+import SwiftUI
+import TopicScopeCore
+
+@main
+struct TopicScopeApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = AppModel()
+
+    var body: some Scene {
+        Window("TopicScope", id: "main") {
+            ContentView()
+                .environmentObject(model)
+                .preferredColorScheme(model.darkMode ? .dark : .light)
+                .frame(minWidth: 860, minHeight: 520)
+                .onAppear { autoConnectIfRequested() }
+        }
+        .defaultSize(width: 1100, height: 720)
+        .commands {
+            CommandGroup(replacing: .newItem) {}
+            CommandGroup(after: .toolbar) {
+                Button("Default Size") { model.zoom(nil) }.keyboardShortcut("0")
+                Button("Increase Size") { model.zoom(0.1) }.keyboardShortcut("+")
+                Button("Reduce Size") { model.zoom(-0.1) }.keyboardShortcut("-")
+                Divider()
+            }
+            CommandMenu("Connection") {
+                Button("Disconnect") { model.disconnect() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                    .disabled(model.activeProfile == nil)
+                Button(model.paused ? "Resume Updates" : "Pause Updates") { model.paused.toggle() }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .disabled(model.activeProfile == nil)
+            }
+        }
+    }
+
+    /// `--connect <profile name>` connects to a saved profile right after launch.
+    private func autoConnectIfRequested() {
+        let arguments = CommandLine.arguments
+        guard model.activeProfile == nil,
+              let flag = arguments.firstIndex(of: "--connect"), arguments.indices.contains(flag + 1),
+              let profile = model.profiles.first(where: { $0.name == arguments[flag + 1] })
+        else { return }
+        model.selectedProfileID = profile.id
+        model.connect(profile)
+        if let flag = arguments.firstIndex(of: "--select"), arguments.indices.contains(flag + 1) {
+            model.selectWhenAvailable(arguments[flag + 1])
+        }
+        // Development aids used together with --snapshot.
+        for (index, argument) in arguments.enumerated() where argument == "--chart" && arguments.indices.contains(index + 1) {
+            let parts = arguments[index + 1].split(separator: ":", maxSplits: 1).map(String.init)
+            model.toggleChart(topic: parts[0], jsonPath: parts.count > 1 ? parts[1] : nil)
+        }
+        model.showDiff = arguments.contains("--diff")
+        model.showSettings = arguments.contains("--show-settings")
+        if let flag = arguments.firstIndex(of: "--search"), arguments.indices.contains(flag + 1) {
+            model.search = arguments[flag + 1]
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        scheduleSnapshotIfRequested()
+    }
+
+    /// Development aid: `--snapshot <directory> [--snapshot-delay <seconds>]` renders every window
+    /// to a PNG file and quits. Used to review the interface without screen recording permission.
+    private func scheduleSnapshotIfRequested() {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--snapshot"), arguments.indices.contains(flag + 1) else { return }
+        let directory = URL(fileURLWithPath: arguments[flag + 1], isDirectory: true)
+        var delay = 8.0
+        if let delayFlag = arguments.firstIndex(of: "--snapshot-delay"), arguments.indices.contains(delayFlag + 1) {
+            delay = Double(arguments[delayFlag + 1]) ?? delay
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for (index, window) in NSApplication.shared.windows.enumerated() where window.isVisible {
+                guard let view = window.contentView?.superview ?? window.contentView,
+                      let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                else { continue }
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let file = directory.appendingPathComponent("window-\(index).png")
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: file)
+            }
+            // A presented sheet would veto a regular termination.
+            exit(0)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
