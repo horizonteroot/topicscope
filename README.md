@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="images/banner.png" alt="TopicScope" width="100%">
+</p>
+
 # TopicScope
 
 A native macOS client for exploring MQTT brokers: a live topic tree, message

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#070D1A"/><stop offset="1" stop-color="#0B2547"/>
+ </linearGradient>
+ <radialGradient id="glow" cx="0.78" cy="0.35" r="0.5">
+  <stop offset="0" stop-color="#006FFF" stop-opacity="0.35"/><stop offset="1" stop-color="#006FFF" stop-opacity="0"/>
+ </radialGradient>
+ <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+  <path d="M40 0 H0 V40" fill="none" stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1"/>
+ </pattern>
+ <linearGradient id="ibg" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EDF1F6"/>
+ </linearGradient>
+ <linearGradient id="ifill" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#3D8BFF"/><stop offset="1" stop-color="#006FFF"/>
+ </linearGradient>
+</defs>
+<rect width="1280" height="640" fill="url(#bg)"/>
+<rect width="1280" height="640" fill="url(#grid)"/>
+<rect width="1280" height="640" fill="url(#glow)"/>
+<g transform="translate(72 78) scale(0.22)">
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#ibg)"/>
+  <rect x="8.5" y="8.5" width="495" height="495" rx="111.5" fill="none" stroke="#DCE2EA" stroke-width="1"/>
+  <!-- a topic tree: one trunk, three topics -->
+  <g fill="none" stroke="#006FFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 150 V 340 Q 150 364 174 364 H 330"/>
+    <path d="M150 256 H 330"/>
+    <path d="M150 148 H 330"/>
+  </g>
+  <circle cx="150" cy="148" r="44" fill="url(#ifill)"/>
+  <circle cx="356" cy="148" r="28" fill="#FFFFFF" stroke="#006FFF" stroke-width="14"/>
+  <circle cx="356" cy="364" r="28" fill="#FFFFFF" stroke="#006FFF" stroke-width="14"/>
+  <!-- the topic that just received a message -->
+  <circle cx="356" cy="256" r="52" fill="#F3F6FA"/>
+  <circle cx="356" cy="256" r="30" fill="#006FFF"/>
+</g>
+<text x="80" y="300" font-family="Inter Display, Inter" font-weight="700" font-size="92" fill="#FFFFFF" letter-spacing="-2">TopicScope</text>
+<text x="82" y="352" font-family="Inter" font-size="28" fill="#C9D6EA">Every MQTT topic, live.</text>
+<text x="82" y="390" font-family="Inter" font-size="28" fill="#C9D6EA">Tree, diff, history and live charts.</text>
+<g font-family="Inter" font-size="18" font-weight="600" fill="#DCE8FF">
+ <rect x="80" y="430" width="196" height="44" rx="22" fill="#006FFF" fill-opacity="0.18" stroke="#3D8BFF" stroke-opacity="0.6"/>
+ <text x="178" y="458" text-anchor="middle">Live topic tree</text>
+ <rect x="290" y="430" width="196" height="44" rx="22" fill="#006FFF" fill-opacity="0.18" stroke="#3D8BFF" stroke-opacity="0.6"/>
+ <text x="388" y="458" text-anchor="middle">Diff and history</text>
+ <rect x="80" y="486" width="196" height="44" rx="22" fill="#006FFF" fill-opacity="0.18" stroke="#3D8BFF" stroke-opacity="0.6"/>
+ <text x="178" y="514" text-anchor="middle">Charts</text>
+ <rect x="290" y="486" width="196" height="44" rx="22" fill="#006FFF" fill-opacity="0.18" stroke="#3D8BFF" stroke-opacity="0.6"/>
+ <text x="388" y="514" text-anchor="middle">Native macOS</text>
+</g>
+<rect x="660" y="110" width="580" height="470" rx="28" fill="#FFFFFF" fill-opacity="0.04" stroke="#FFFFFF" stroke-opacity="0.10"/>
+<text x="700" y="160" font-family="Inter" font-size="20" font-weight="600" fill="#FFFFFF">Live topics</text>
+<text x="700" y="188" font-family="Inter" font-size="16" fill="#8FA3BF">Values update as messages arrive</text>
+<g transform="translate(1110 128)">
+ <rect x="0" y="0" width="98" height="64" rx="16" fill="#006FFF" fill-opacity="0.22"/>
+ <text x="49" y="30" text-anchor="middle" font-family="Inter Display, Inter" font-weight="700" font-size="24" fill="#FFFFFF">16</text>
+ <text x="49" y="52" text-anchor="middle" font-family="Inter" font-size="13" fill="#C9D6EA">topics</text>
+</g>
+<g font-family="Inter" font-size="15" fill="#C9D6EA">
+ <circle cx="706" cy="240" r="6" fill="#FFB547"/><text x="720" y="245">Just updated</text>
+ <rect x="836" y="234" width="12" height="12" rx="3" fill="#3D8BFF"/><text x="856" y="245">Value</text>
+ <rect x="916" y="234" width="12" height="12" rx="3" fill="#7FB2FF"/><text x="936" y="245">Chart of home/meter/power</text>
+</g>
+<g font-family="JetBrains Mono Medium, JetBrains Mono" font-weight="500" font-size="15">
+ <text x="704" y="286" fill="#FFFFFF">▾ home</text>
+ <text x="730" y="312" fill="#FFFFFF">▾ kitchen</text>
+ <text x="756" y="338" fill="#C9D6EA">temperature</text><text x="1190" y="338" text-anchor="end" fill="#7FB2FF">21.4</text>
+ <text x="756" y="364" fill="#C9D6EA">humidity</text><text x="1190" y="364" text-anchor="end" fill="#7FB2FF">48</text>
+ <text x="730" y="390" fill="#FFFFFF">▾ meter</text>
+ <rect x="746" y="399" width="454" height="25" rx="7" fill="#FFB547" fill-opacity="0.16"/>
+ <text x="756" y="416" fill="#C9D6EA">power</text><text x="1190" y="416" text-anchor="end" fill="#FFB547">1081.4</text>
+ <text x="756" y="442" fill="#C9D6EA">voltage</text><text x="1190" y="442" text-anchor="end" fill="#7FB2FF">230</text>
+</g>
+<line x1="700" y1="540" x2="1200" y2="540" stroke="#FFFFFF" stroke-opacity="0.15"/>
+<path d="M700.0 489.4 L731.2 489.4 L731.2 489.4 L762.5 489.4 L762.5 494.6 L793.8 494.6 L793.8 500.8 L825.0 500.8 L825.0 509.1 L856.2 509.1 L856.2 515.3 L887.5 515.3 L887.5 521.5 L918.8 521.5 L918.8 527.7 L950.0 527.7 L950.0 529.8 L981.2 529.8 L981.2 526.7 L1012.5 526.7 L1012.5 521.5 L1043.8 521.5 L1043.8 512.2 L1075.0 512.2 L1075.0 502.9 L1106.2 502.9 L1106.2 497.7 L1137.5 497.7 L1137.5 492.5 L1168.8 492.5 L1168.8 486.3 L1200.0 486.3 L1200.0 482.0 L1200 540 L700 540 Z" fill="#3D8BFF" fill-opacity="0.18"/>
+<path d="M700.0 489.4 L731.2 489.4 L731.2 489.4 L762.5 489.4 L762.5 494.6 L793.8 494.6 L793.8 500.8 L825.0 500.8 L825.0 509.1 L856.2 509.1 L856.2 515.3 L887.5 515.3 L887.5 521.5 L918.8 521.5 L918.8 527.7 L950.0 527.7 L950.0 529.8 L981.2 529.8 L981.2 526.7 L1012.5 526.7 L1012.5 521.5 L1043.8 521.5 L1043.8 512.2 L1075.0 512.2 L1075.0 502.9 L1106.2 502.9 L1106.2 497.7 L1137.5 497.7 L1137.5 492.5 L1168.8 492.5 L1168.8 486.3 L1200.0 486.3 L1200.0 482.0" fill="none" stroke="#7FB2FF" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="1200" cy="482.0" r="6" fill="#FFB547"/>
+<text x="730" y="568" text-anchor="middle" font-family="Inter" font-size="16" fill="#8FA3BF">15:16:46</text><text x="840" y="568" text-anchor="middle" font-family="Inter" font-size="16" fill="#8FA3BF">15:16:47</text><text x="950" y="568" text-anchor="middle" font-family="Inter" font-size="16" fill="#8FA3BF">15:16:48</text><text x="1060" y="568" text-anchor="middle" font-family="Inter" font-size="16" fill="#8FA3BF">15:16:49</text><text x="1170" y="568" text-anchor="middle" font-family="Inter" font-size="16" fill="#8FA3BF">15:16:50</text>
+</svg>

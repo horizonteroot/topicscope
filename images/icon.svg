@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="ibg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#EDF1F6"/>
+    </linearGradient>
+    <linearGradient id="ifill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3D8BFF"/>
+      <stop offset="1" stop-color="#006FFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#ibg)"/>
+  <rect x="8.5" y="8.5" width="495" height="495" rx="111.5" fill="none" stroke="#DCE2EA" stroke-width="1"/>
+  <!-- a topic tree: one trunk, three topics -->
+  <g fill="none" stroke="#006FFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 150 V 340 Q 150 364 174 364 H 330"/>
+    <path d="M150 256 H 330"/>
+    <path d="M150 148 H 330"/>
+  </g>
+  <circle cx="150" cy="148" r="44" fill="url(#ifill)"/>
+  <circle cx="356" cy="148" r="28" fill="#FFFFFF" stroke="#006FFF" stroke-width="14"/>
+  <circle cx="356" cy="364" r="28" fill="#FFFFFF" stroke="#006FFF" stroke-width="14"/>
+  <!-- the topic that just received a message -->
+  <circle cx="356" cy="256" r="52" fill="#F3F6FA"/>
+  <circle cx="356" cy="256" r="30" fill="#006FFF"/>
+</svg>
