@@ -23,6 +23,14 @@ public struct IncomingMessage {
     public let qos: Int
     public let retain: Bool
     public let received: Date
+
+    public init(topic: String, payload: Data, qos: Int = 0, retain: Bool = false, received: Date = Date()) {
+        self.topic = topic
+        self.payload = payload
+        self.qos = qos
+        self.retain = retain
+        self.received = received
+    }
 }
 
 /// One connection to a broker. Reconnects automatically until `stop()` is called.

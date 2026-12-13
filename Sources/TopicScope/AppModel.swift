@@ -21,6 +21,26 @@ struct PublishRecord: Identifiable, Equatable {
     let sent: Date
 }
 
+/// One message in the live feed.
+struct FeedItem: Identifiable {
+    let id: Int
+    let topic: String
+    let message: Message
+}
+
+enum InspectorTab: String, CaseIterable, Identifiable {
+    case value, history, publish
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+}
+
+enum BrowserMode: String, CaseIterable, Identifiable {
+    case tree, feed
+    var id: String { rawValue }
+    var title: String { self == .tree ? "Topics" : "Live feed" }
+    var symbol: String { self == .tree ? "list.bullet.indent" : "waveform" }
+}
+
 struct AutoExpandOption: Identifiable, Hashable {
     let limit: Int
     let name: String
@@ -55,9 +75,26 @@ final class AppModel: ObservableObject {
     @Published var search = "" { didSet { if search != oldValue { rebuildRows() } } }
     @Published var paused = false { didSet { if !paused { applyPending() } } }
     @Published private(set) var pendingCount = 0
+    @Published var browserMode = BrowserMode.tree
+
+    // MARK: Live figures
+
+    /// The latest messages, newest first. Read together with `revision`.
+    private(set) var feed: [FeedItem] = []
+    /// Messages per second, one sample a second, oldest first.
+    @Published private(set) var rateHistory: [Double] = Array(repeating: 0, count: 60)
+    @Published private(set) var isDemo = false
+    var rate: Double { rateHistory.last ?? 0 }
+    var topicCount: Int { tree?.root.subtreeTopicCount ?? 0 }
+    var messageCount: Int { tree?.messageCounter ?? 0 }
+    private var demo: DemoSource?
+    private var rateBucket = 0
+    private var rateBucketStart = Date()
+    private static let feedLimit = 300
 
     // MARK: Sidebar
 
+    @Published var inspectorTab = InspectorTab.value
     @Published var compareWith: Message?
     @Published var showDiff = false
     @Published var charts: [ChartPin] = []
@@ -153,7 +190,30 @@ final class AppModel: ObservableObject {
         state = SessionState(connecting: true)
         rebuildRows()
         session.start()
+        startTimer()
+    }
 
+    /// A made-up broker that needs no network: for trying the app and for pictures of it.
+    func startDemo() {
+        disconnect(showSheet: false)
+        let profile = ConnectionProfile(name: "Demo", host: "demo.local")
+        demo = DemoSource()
+        isDemo = true
+        activeProfile = profile
+        tree = TopicTree(name: profile.host)
+        state = SessionState(connected: true)
+        showConnectionSheet = false
+        rebuildRows()
+        startTimer()
+        // The demo starts with a minute of history, so the pulse does too.
+        tick()
+        rateBucket = 0
+        rateHistory = (0..<60).map { 6.5 + 2.2 * sin(Double($0) / 5) + Double.random(in: -1.2...1.2) }
+    }
+
+    private func startTimer() {
+        rateBucket = 0
+        rateBucketStart = Date()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
@@ -167,6 +227,10 @@ final class AppModel: ObservableObject {
         session?.onStateChange = nil
         session?.stop()
         session = nil
+        demo = nil
+        isDemo = false
+        feed = []
+        rateHistory = Array(repeating: 0, count: 60)
         tree = nil
         activeProfile = nil
         pending.removeAll()
@@ -184,8 +248,16 @@ final class AppModel: ObservableObject {
     // MARK: - Message intake
 
     private func tick() {
-        guard let session, let tree else { return }
-        let incoming = session.drain()
+        guard let tree, session != nil || demo != nil else { return }
+        let incoming = session?.drain() ?? demo?.drain() ?? []
+        rateBucket += incoming.count
+        let elapsed = Date().timeIntervalSince(rateBucketStart)
+        if elapsed >= 1 {
+            rateHistory.removeFirst()
+            rateHistory.append(Double(rateBucket) / elapsed)
+            rateBucket = 0
+            rateBucketStart = Date()
+        }
         if paused {
             if !incoming.isEmpty {
                 pending.append(contentsOf: incoming)
@@ -207,8 +279,12 @@ final class AppModel: ObservableObject {
 
     private func apply(_ messages: [IncomingMessage], to tree: TopicTree) {
         for message in messages {
-            tree.apply(topic: message.topic, payload: message.payload, qos: message.qos, retain: message.retain, received: message.received)
+            let node = tree.apply(topic: message.topic, payload: message.payload, qos: message.qos, retain: message.retain, received: message.received)
+            if let stored = node.message {
+                feed.insert(FeedItem(id: tree.messageCounter, topic: message.topic, message: stored), at: 0)
+            }
         }
+        if feed.count > Self.feedLimit { feed.removeLast(feed.count - Self.feedLimit) }
         if let path = pendingSelection, let node = tree.find(path: path) {
             pendingSelection = nil
             var ancestor = node.parent
@@ -305,8 +381,9 @@ final class AppModel: ObservableObject {
     var canPublish: Bool { state.connected && !publishTopic.isEmpty }
 
     func publish() {
-        guard canPublish, let session else { return }
-        session.publish(topic: publishTopic, payload: Data(publishPayload.utf8), qos: publishQoS, retain: publishRetain)
+        guard canPublish else { return }
+        session?.publish(topic: publishTopic, payload: Data(publishPayload.utf8), qos: publishQoS, retain: publishRetain)
+        demo?.publish(topic: publishTopic, payload: Data(publishPayload.utf8), retain: publishRetain)
         let record = PublishRecord(topic: publishTopic, payload: publishPayload, qos: publishQoS, retain: publishRetain, sent: Date())
         publishHistory.removeAll { $0.topic == record.topic && $0.payload == record.payload }
         publishHistory.insert(record, at: 0)
@@ -323,10 +400,10 @@ final class AppModel: ObservableObject {
 
     /// Clears the retained message of a topic on the broker and removes it from the tree.
     func delete(_ node: TopicNode, recursive: Bool) {
-        guard let session, let tree, !node.isRoot else { return }
+        guard let tree, !node.isRoot else { return }
         let targets = recursive ? node.topicsWithMessages(limit: Self.recursiveDeleteLimit) : [node]
         for target in targets where target.message != nil {
-            session.publish(topic: target.path, payload: Data(), qos: 0, retain: true)
+            session?.publish(topic: target.path, payload: Data(), qos: 0, retain: true)
         }
         if selected.map({ current in targets.contains { $0 === current } || recursive && current.path.hasPrefix(node.path + "/") }) == true || selected === node {
             selected = nil

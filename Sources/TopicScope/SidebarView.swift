@@ -2,57 +2,79 @@ import AppKit
 import SwiftUI
 import TopicScopeCore
 
-struct SidebarView: View {
+/// The right side: everything about the selected topic, or about the
+/// broker when nothing is selected.
+struct InspectorView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
                 if let node = model.selected {
-                    TopicPanel(node: node)
-                    ValuePanel(node: node, revision: model.revision)
-                    HistoryPanel(node: node, revision: model.revision)
-                }
-                PublishPanel()
-                if let node = model.selected {
-                    StatsPanel(node: node, revision: model.revision)
+                    TopicHeader(node: node)
+                    if node.message != nil {
+                        ValueHero(node: node, revision: model.revision)
+                    }
+                    TabStrip(tabs: tabs(for: node), selection: $model.inspectorTab)
+                    switch model.inspectorTab {
+                    case .value: ValueCard(node: node, revision: model.revision)
+                    case .history: HistoryCard(node: node, revision: model.revision)
+                    case .publish: PublishCard()
+                    }
+                    StatsRow(node: node, revision: model.revision)
                 } else {
-                    Text("Select a topic to see its value, history and statistics.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(12)
+                    BrokerOverview(revision: model.revision)
+                    PublishCard()
                 }
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .scrollIndicators(.never)
+    }
+
+    private func tabs(for node: TopicNode) -> [(value: InspectorTab, title: String)] {
+        [
+            (.value, "Value"),
+            (.history, node.history.count > 1 ? "History · \(node.history.count)" : "History"),
+            (.publish, "Publish"),
+        ]
     }
 }
 
-// MARK: - Topic
+// MARK: - Topic header
 
-struct TopicPanel: View {
+struct TopicHeader: View {
     @EnvironmentObject private var model: AppModel
     let node: TopicNode
     @State private var confirmRecursive = false
 
     var body: some View {
-        Panel("Topic") {
-            IconButton(systemName: "doc.on.doc", help: "Copy topic") { copyToPasteboard(node.path) }
-            if !node.isRoot {
-                if node.message != nil {
-                    IconButton(systemName: "trash", help: "Delete retained topic") {
-                        model.delete(node, recursive: false)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 2) {
+                Text(node.isRoot ? "BROKER" : (node.hasChildren ? "BRANCH" : "TOPIC"))
+                    .font(.system(size: 10, weight: .bold))
+                    .kerning(0.8)
+                    .foregroundStyle(Theme.textFaint)
+                Spacer()
+                IconButton(systemName: "doc.on.doc", help: "Copy topic") { copyToPasteboard(node.path) }
+                if !node.isRoot {
+                    if node.message != nil {
+                        IconButton(systemName: "trash", help: "Delete retained topic") {
+                            model.delete(node, recursive: false)
+                        }
+                    }
+                    if node.hasChildren {
+                        IconButton(systemName: "trash.slash", help: "Delete this topic and all subtopics") {
+                            confirmRecursive = true
+                        }
                     }
                 }
-                if node.hasChildren {
-                    IconButton(systemName: "trash.slash", help: "Delete this topic and all subtopics") {
-                        confirmRecursive = true
-                    }
-                }
+                IconButton(systemName: "xmark", help: "Close") { model.selected = nil }
             }
-        } content: {
             Breadcrumb(node: node)
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
         .confirmationDialog(
             "Delete \(min(node.subtreeTopicCount + (node.message == nil ? 0 : 1), AppModel.recursiveDeleteLimit)) topics below \(node.path)?",
             isPresented: $confirmRecursive
@@ -64,26 +86,39 @@ struct TopicPanel: View {
     }
 }
 
+/// The topic path as a row of steps: click one to go to that level.
 struct Breadcrumb: View {
     @EnvironmentObject private var model: AppModel
     let node: TopicNode
 
     var body: some View {
         if node.isRoot {
-            Text(node.name).font(Theme.mono(12)).foregroundStyle(.secondary)
+            Text(node.name).font(Theme.mono(13, weight: .semibold))
         } else {
-            FlowLayout(spacing: 2) {
+            FlowLayout(spacing: 4) {
                 ForEach(Array(node.lineage.enumerated()), id: \.offset) { index, level in
-                    HStack(spacing: 2) {
-                        if index > 0 { Text("/").foregroundStyle(.secondary) }
-                        Button(level.name.isEmpty ? "(empty)" : level.name) { model.selected = level }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(level === node ? Color.primary : Theme.accent)
+                    HStack(spacing: 4) {
+                        if index > 0 {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Theme.textFaint)
+                        }
+                        Button {
+                            model.selected = level
+                        } label: {
+                            Text(level.name.isEmpty ? "(empty)" : level.name)
+                                .font(Theme.mono(12.5, weight: level === node ? .bold : .medium))
+                                .foregroundStyle(level === node ? Color.white : Theme.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .background(
+                                    level === node ? AnyShapeStyle(Theme.accentStrong) : AnyShapeStyle(Theme.accent.opacity(0.13)),
+                                    in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
-            .font(Theme.mono(12))
-            .textSelection(.enabled)
         }
     }
 }
@@ -125,30 +160,125 @@ struct FlowLayout: Layout {
     }
 }
 
-// MARK: - Value
+// MARK: - Hero
 
-struct ValuePanel: View {
+/// The current value, large. Numbers get their trend, range and a chart.
+struct ValueHero: View {
     @EnvironmentObject private var model: AppModel
     let node: TopicNode
     let revision: Int
 
     var body: some View {
-        Panel("Value") {
-            if let message = node.message {
-                IconButton(systemName: "doc.on.doc", help: "Copy value") {
-                    copyToPasteboard(PayloadRenderer.render(message, topic: node.path, format: node.format).text)
+        if let message = node.message {
+            let kind = ValueKind(message)
+            let points = kind == .number ? chartPoints(for: node, jsonPath: nil) : []
+            let active = Date().timeIntervalSince(node.lastActivity) < 0.6
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Badge(text: kind.title, color: kind.color)
+                    Badge(text: "QoS \(message.qos)")
+                    if message.retain { Badge(text: "retained", color: Theme.activity) }
+                    if message.isTruncated { Badge(text: "truncated", color: Theme.bad) }
+                    Spacer()
+                    Circle()
+                        .fill(Theme.activity)
+                        .frame(width: 7, height: 7)
+                        .shadow(color: Theme.activity, radius: active ? 6 : 0)
+                        .opacity(active ? 1 : 0.25)
+                        .animation(.easeOut(duration: 0.5), value: active)
+                    Text(message.received.formatted(date: .omitted, time: .standard))
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textDim)
                 }
-                IconButton(systemName: "square.and.arrow.down", help: "Save value to file") { save(message) }
+
+                if kind == .number, let last = points.last {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(formatNumber(last.value))
+                            .font(Theme.display(46))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.4)
+                        if let previous = points.dropLast().last, previous.value != last.value {
+                            Trend(delta: last.value - previous.value)
+                        }
+                        Spacer(minLength: 0)
+                        pinButton
+                    }
+                    if points.count > 1 {
+                        LineChart(points: points).frame(height: 120)
+                        let values = points.map(\.value)
+                        HStack(spacing: 8) {
+                            StatTile(title: "Lowest", value: formatNumber(values.min() ?? 0))
+                            StatTile(title: "Average", value: formatNumber((values.reduce(0, +) / Double(values.count) * 100).rounded() / 100))
+                            StatTile(title: "Highest", value: formatNumber(values.max() ?? 0))
+                        }
+                    }
+                } else if kind == .truthy || kind == .falsy || kind == .text, let text = message.text, text.count <= 40 {
+                    Text(text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .font(Theme.display(38))
+                        .foregroundStyle(kind.color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
+                        .textSelection(.enabled)
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(message.originalSize), countStyle: .file))
+                            .font(Theme.display(30))
+                            .monospacedDigit()
+                        Text(kind == .json ? "of JSON" : "payload")
+                            .foregroundStyle(Theme.textDim)
+                    }
+                }
             }
-        } content: {
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(LinearGradient(colors: [kind.color.opacity(0.16), kind.color.opacity(0.02)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .card()
+        }
+    }
+
+    private var pinButton: some View {
+        let charted = model.isCharted(topic: node.path, jsonPath: nil)
+        return Button {
+            model.toggleChart(topic: node.path, jsonPath: nil)
+        } label: {
+            Label(charted ? "On deck" : "Add to deck", systemImage: charted ? "pin.fill" : "pin")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(charted ? Color.white : Theme.accent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(charted ? AnyShapeStyle(Theme.accentStrong) : AnyShapeStyle(Theme.accent.opacity(0.14)), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(charted ? "Remove from the chart deck" : "Keep this chart on screen in the chart deck")
+    }
+}
+
+// MARK: - Value
+
+struct ValueCard: View {
+    @EnvironmentObject private var model: AppModel
+    let node: TopicNode
+    let revision: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if let message = node.message {
                 content(for: message)
             } else {
-                Text("No message received on this topic.")
+                Text(node.hasChildren ? "This level has no message of its own. Pick a topic below it." : "No message received on this topic.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textDim)
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 
     @ViewBuilder
@@ -156,55 +286,42 @@ struct ValuePanel: View {
         let rendered = PayloadRenderer.render(message, topic: node.path, format: node.format)
         let previous = model.compareWith ?? node.history.dropLast().last
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Badge(text: "QoS \(message.qos)")
-                if message.retain { Badge(text: "retained", color: .orange) }
-                if message.isTruncated { Badge(text: "truncated", color: .red) }
-                Spacer()
-                Text(message.received.formatted(date: .numeric, time: .standard))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Picker("", selection: Binding(get: { node.format }, set: { model.setFormat($0, for: node) })) {
+                ForEach(PayloadFormat.allCases) { Text($0.title).tag($0) }
             }
-
-            HStack {
-                Picker("", selection: Binding(get: { node.format }, set: { model.setFormat($0, for: node) })) {
-                    ForEach(PayloadFormat.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .frame(width: 130)
-                Spacer()
-                Picker("", selection: $model.showDiff) {
-                    Text("Raw").tag(false)
-                    Text("Diff").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 110)
-                .disabled(previous == nil)
+            .labelsHidden()
+            .frame(width: 120)
+            Spacer()
+            if previous != nil {
+                TabStrip(tabs: [(false, "Raw"), (true, "Diff")], selection: $model.showDiff)
             }
-
-            if model.showDiff, let previous {
-                let old = PayloadRenderer.render(previous, topic: node.path, format: node.format).text
-                DiffView(lines: LineDiff.diff(old: old, new: rendered.text))
-                Text("Compared with the message of \(previous.received.formatted(date: .omitted, time: .standard))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(rendered.text.isEmpty ? " " : rendered.text)
-                    .font(Theme.mono(12))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-            }
-
-            Text("\(message.originalSize) bytes")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            numericFields(message: message, rendered: rendered)
+            IconButton(systemName: "doc.on.doc", help: "Copy value") { copyToPasteboard(rendered.text) }
+            IconButton(systemName: "square.and.arrow.down", help: "Save value to file") { save(message) }
         }
+
+        if model.showDiff, let previous {
+            let old = PayloadRenderer.render(previous, topic: node.path, format: node.format).text
+            DiffView(lines: LineDiff.diff(old: old, new: rendered.text))
+            Text("Compared with the message of \(previous.received.formatted(date: .omitted, time: .standard))")
+                .font(.caption)
+                .foregroundStyle(Theme.textDim)
+        } else {
+            Group {
+                if rendered.isJSON {
+                    Text(highlightedJSON(rendered.text))
+                } else {
+                    Text(rendered.text.isEmpty ? " " : rendered.text)
+                }
+            }
+            .font(Theme.mono(12))
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10)
+            .well()
+        }
+
+        numericFields(message: message, rendered: rendered)
     }
 
     @ViewBuilder
@@ -212,40 +329,17 @@ struct ValuePanel: View {
         if rendered.isJSON {
             let paths = JSONFormatter.numericPaths(in: rendered.text, limit: 40)
             if !paths.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Numeric fields").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("NUMERIC FIELDS")
+                    .font(.system(size: 10, weight: .bold))
+                    .kerning(0.8)
+                    .foregroundStyle(Theme.textFaint)
+                    .padding(.top, 2)
+                VStack(spacing: 4) {
                     ForEach(paths, id: \.self) { path in
-                        HStack(spacing: 6) {
-                            chartToggle(jsonPath: path)
-                            Text(path).font(Theme.mono(11)).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            if let value = JSONFormatter.number(in: rendered.text, at: path) {
-                                Text(formatNumber(value))
-                                    .font(Theme.mono(11))
-                                    .foregroundStyle(Theme.accent)
-                            }
-                        }
+                        FieldRow(node: node, path: path, value: JSONFormatter.number(in: rendered.text, at: path))
                     }
                 }
             }
-        } else if PayloadRenderer.number(message, topic: node.path, path: nil) != nil {
-            HStack(spacing: 6) {
-                chartToggle(jsonPath: nil)
-                Text(model.isCharted(topic: node.path, jsonPath: nil) ? "Remove from chart panel" : "Add to chart panel")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func chartToggle(jsonPath: String?) -> some View {
-        let charted = model.isCharted(topic: node.path, jsonPath: jsonPath)
-        return IconButton(
-            systemName: charted ? "chart.xyaxis.line" : "chart.line.uptrend.xyaxis",
-            help: charted ? "Remove from chart panel" : "Add to chart panel",
-            tint: charted ? Theme.accent : nil
-        ) {
-            model.toggleChart(topic: node.path, jsonPath: jsonPath)
         }
     }
 
@@ -261,6 +355,46 @@ struct ValuePanel: View {
     }
 }
 
+/// One numeric field of a JSON payload: its trend, its value and a pin.
+private struct FieldRow: View {
+    @EnvironmentObject private var model: AppModel
+    let node: TopicNode
+    let path: String
+    let value: Double?
+
+    var body: some View {
+        let charted = model.isCharted(topic: node.path, jsonPath: path)
+        let values = node.history.suffix(40).compactMap { PayloadRenderer.number($0, topic: node.path, path: path) }
+        HStack(spacing: 8) {
+            Text(path)
+                .font(Theme.mono(11.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 6)
+            if values.count > 2 {
+                Sparkline(values: values).frame(width: 84, height: 18)
+            }
+            if let value {
+                Text(formatNumber(value))
+                    .font(Theme.mono(12, weight: .semibold))
+                    .foregroundStyle(Theme.number)
+                    .frame(minWidth: 58, alignment: .trailing)
+            }
+            IconButton(
+                systemName: charted ? "pin.fill" : "pin",
+                help: charted ? "Remove from the chart deck" : "Add to the chart deck",
+                tint: charted ? Theme.accent : nil
+            ) {
+                model.toggleChart(topic: node.path, jsonPath: path)
+            }
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .padding(.vertical, 3)
+        .well(radius: 8)
+    }
+}
+
 struct DiffView: View {
     let lines: [LineDiff.Line]
 
@@ -269,160 +403,254 @@ struct DiffView: View {
             ForEach(lines) { line in
                 HStack(alignment: .top, spacing: 6) {
                     Text(line.kind == .added ? "+" : (line.kind == .removed ? "−" : " "))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(color(for: line.kind) ?? Theme.textFaint)
                     Text(line.text.isEmpty ? " " : line.text)
+                        .foregroundStyle(color(for: line.kind) ?? Color.primary)
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 6)
-                .background(background(for: line.kind))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 0.5)
+                .background((color(for: line.kind) ?? .clear).opacity(0.14))
             }
         }
         .font(Theme.mono(12))
         .textSelection(.enabled)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.vertical, 8)
+        .well()
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
-    private func background(for kind: LineDiff.Kind) -> Color {
+    private func color(for kind: LineDiff.Kind) -> Color? {
         switch kind {
-        case .added: return Theme.added.opacity(0.22)
-        case .removed: return Theme.removed.opacity(0.22)
-        case .same: return .clear
+        case .added: return Theme.added
+        case .removed: return Theme.removed
+        case .same: return nil
         }
     }
 }
 
 // MARK: - History
 
-struct HistoryPanel: View {
+struct HistoryCard: View {
     @EnvironmentObject private var model: AppModel
     let node: TopicNode
     let revision: Int
 
     var body: some View {
-        if node.history.count > 1 {
-            Panel("History (\(node.history.count))", expanded: false) {
-                let points = chartPoints(for: node, jsonPath: nil)
-                VStack(alignment: .leading, spacing: 8) {
-                    if points.count > 1 {
-                        LineChart(points: points).frame(height: 120)
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(node.history.reversed(), id: \.number) { message in
-                            let isCompared = model.compareWith?.number == message.number
-                            HStack(spacing: 8) {
-                                Text(message.received.formatted(date: .omitted, time: .standard))
-                                    .foregroundStyle(.secondary)
-                                Text(PayloadRenderer.preview(message, topic: node.path, limit: 60))
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                                IconButton(systemName: "doc.on.doc", help: "Copy this value") {
-                                    copyToPasteboard(PayloadRenderer.render(message, topic: node.path, format: node.format).text)
-                                }
+        VStack(alignment: .leading, spacing: 8) {
+            if node.history.isEmpty {
+                Text("No message received on this topic.")
+                    .font(.callout)
+                    .foregroundStyle(Theme.textDim)
+            } else {
+                Text("Click a message to compare the current value with it.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+                VStack(spacing: 2) {
+                    ForEach(node.history.reversed(), id: \.number) { message in
+                        let isCompared = model.compareWith?.number == message.number
+                        HStack(spacing: 8) {
+                            Text(message.received.formatted(date: .omitted, time: .standard))
+                                .foregroundStyle(Theme.textFaint)
+                            Text(PayloadRenderer.preview(message, topic: node.path, limit: 60))
+                                .foregroundStyle(isCompared ? Color.white : ValueKind(message).color)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            IconButton(systemName: "doc.on.doc", help: "Copy this value") {
+                                copyToPasteboard(PayloadRenderer.render(message, topic: node.path, format: node.format).text)
                             }
-                            .font(Theme.mono(11))
-                            .padding(.horizontal, 6)
-                            .background(isCompared ? Theme.accent.opacity(0.25) : Color.clear)
-                            .contentShape(Rectangle())
-                            .onTapGesture { model.compareWith = isCompared ? nil : message }
-                            .help("Click to compare the current value with this one")
+                        }
+                        .font(Theme.mono(11.5))
+                        .padding(.leading, 8)
+                        .background(isCompared ? Theme.accentStrong.opacity(0.55) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            model.compareWith = isCompared ? nil : message
+                            if !isCompared {
+                                model.showDiff = true
+                                model.inspectorTab = .value
+                            }
                         }
                     }
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 }
+                .padding(4)
+                .well()
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }
 
 // MARK: - Publish
 
-struct PublishPanel: View {
+struct PublishCard: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        Panel("Publish") {
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Topic", text: $model.publishTopic)
-                    .textFieldStyle(.roundedBorder)
-                    .font(Theme.mono(12))
-                    .onChange(of: model.publishTopic) { model.userEditedPublishTopic() }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "paperplane.fill").foregroundStyle(Theme.accent)
+                Text("Publish").font(.system(size: 13, weight: .semibold))
+            }
+            TextField("Topic", text: $model.publishTopic)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(12))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .well()
+                .onChange(of: model.publishTopic) { model.userEditedPublishTopic() }
 
-                TextEditor(text: $model.publishPayload)
-                    .font(Theme.mono(12))
-                    .frame(height: 110)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+            TextEditor(text: $model.publishPayload)
+                .font(Theme.mono(12))
+                .frame(height: 110)
+                .scrollContentBackground(.hidden)
+                .padding(6)
+                .well()
 
-                HStack(spacing: 10) {
-                    Picker("QoS", selection: $model.publishQoS) {
-                        ForEach(0..<3) { Text("\($0)").tag($0) }
-                    }
-                    .frame(width: 90)
-                    Toggle("retain", isOn: $model.publishRetain)
-                    Spacer()
-                    Button("Format JSON") {
-                        if let pretty = JSONFormatter.prettyPrint(model.publishPayload) { model.publishPayload = pretty }
-                    }
-                    .disabled(!JSONFormatter.isValid(model.publishPayload))
-                    Button("Publish") { model.publish() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(!model.canPublish)
+            HStack(spacing: 10) {
+                Picker("QoS", selection: $model.publishQoS) {
+                    ForEach(0..<3) { Text("\($0)").tag($0) }
                 }
+                .frame(width: 90)
+                Toggle("Retain", isOn: $model.publishRetain)
+                Spacer()
+                Button("Format JSON") {
+                    if let pretty = JSONFormatter.prettyPrint(model.publishPayload) { model.publishPayload = pretty }
+                }
+                .disabled(!JSONFormatter.isValid(model.publishPayload))
+                Button {
+                    model.publish()
+                } label: {
+                    Label("Publish", systemImage: "paperplane.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Theme.accentStrong)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!model.canPublish)
+            }
 
-                if !model.publishHistory.isEmpty {
-                    Text("Recently published").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    VStack(spacing: 0) {
-                        ForEach(model.publishHistory) { record in
-                            HStack(spacing: 8) {
-                                Text(record.topic).lineLimit(1).truncationMode(.middle)
-                                Text(record.payload.split(whereSeparator: \.isNewline).joined(separator: " "))
-                                    .foregroundStyle(Theme.accent)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .font(Theme.mono(11))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .contentShape(Rectangle())
-                            .onTapGesture { model.restore(record) }
-                            .help("Click to reuse this message")
+            if !model.publishHistory.isEmpty {
+                Text("RECENTLY PUBLISHED")
+                    .font(.system(size: 10, weight: .bold))
+                    .kerning(0.8)
+                    .foregroundStyle(Theme.textFaint)
+                VStack(spacing: 0) {
+                    ForEach(model.publishHistory) { record in
+                        HStack(spacing: 8) {
+                            Text(record.topic).lineLimit(1).truncationMode(.middle)
+                            Text(record.payload.split(whereSeparator: \.isNewline).joined(separator: " "))
+                                .foregroundStyle(Theme.accent)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
                         }
+                        .font(Theme.mono(11))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.restore(record) }
+                        .help("Click to reuse this message")
                     }
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 }
+                .padding(.vertical, 4)
+                .well()
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }
 
 // MARK: - Stats
 
-struct StatsPanel: View {
+struct StatsRow: View {
     let node: TopicNode
     let revision: Int
 
     var body: some View {
-        Panel("Stats") {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                GridRow {
-                    Text("Messages").foregroundStyle(.secondary)
-                    Text("\(node.messageCount)")
-                }
-                GridRow {
-                    Text("Subtopics").foregroundStyle(.secondary)
-                    Text("\(node.subtreeTopicCount)")
-                }
-                GridRow {
-                    Text("Messages in subtopics").foregroundStyle(.secondary)
-                    Text("\(node.subtreeMessageCount - node.messageCount)")
+        HStack(spacing: 8) {
+            StatTile(title: "Messages", value: formatCompact(node.messageCount))
+            StatTile(title: "Subtopics", value: formatCompact(node.subtreeTopicCount))
+            StatTile(title: "In subtopics", value: formatCompact(node.subtreeMessageCount - node.messageCount))
+            if let message = node.message {
+                StatTile(title: "Size", value: ByteCountFormatter.string(fromByteCount: Int64(message.originalSize), countStyle: .file))
+            }
+        }
+    }
+}
+
+// MARK: - Broker
+
+/// Shown while no topic is selected: the connection at a glance.
+struct BrokerOverview: View {
+    @EnvironmentObject private var model: AppModel
+    let revision: Int
+
+    private static let entries: [(title: String, topic: String)] = [
+        ("Version", "$SYS/broker/version"),
+        ("Uptime", "$SYS/broker/uptime"),
+        ("Clients connected", "$SYS/broker/clients/connected"),
+        ("Clients total", "$SYS/broker/clients/total"),
+        ("Subscriptions", "$SYS/broker/subscriptions/count"),
+        ("Retained messages", "$SYS/broker/retained messages/count"),
+        ("Messages received", "$SYS/broker/messages/received"),
+        ("Messages sent", "$SYS/broker/messages/sent"),
+        ("Received / min", "$SYS/broker/load/messages/received/1min"),
+        ("Sent / min", "$SYS/broker/load/messages/sent/1min"),
+    ]
+
+    var body: some View {
+        let values = Self.entries.compactMap { entry in
+            model.node(at: entry.topic)?.message?.text.map { (entry.title, $0) }
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(Theme.accentStrong.gradient, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.activeProfile?.name ?? "Broker")
+                        .font(Theme.display(19))
+                    Text(model.activeProfile?.address ?? "")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.textDim)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
             }
-            .font(.callout.monospacedDigit())
+            Sparkline(values: model.rateHistory, color: Theme.accent)
+                .frame(height: 54)
+            HStack(spacing: 8) {
+                StatTile(title: "Topics", value: formatCompact(model.topicCount))
+                StatTile(title: "Messages", value: formatCompact(model.messageCount))
+                StatTile(title: "Per second", value: String(format: "%.1f", model.rate), tint: Theme.accent)
+            }
+            if values.isEmpty {
+                Text("Select a topic to see its value, history and statistics. The broker publishes no $SYS statistics, or this connection is not subscribed to $SYS/#.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+                    ForEach(values, id: \.0) { title, value in
+                        GridRow {
+                            Text(title).foregroundStyle(Theme.textDim)
+                            Text(value).font(Theme.mono(12)).lineLimit(1)
+                        }
+                    }
+                }
+                .font(.callout)
+                Text("Select a topic to see its value, history and statistics.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textFaint)
+            }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
     }
 }

@@ -7,15 +7,24 @@ struct TopicScopeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel()
 
+    /// Development aid: `--light` and `--dark` pick the appearance for one run without saving it.
+    private static let forcedScheme: ColorScheme? = {
+        let arguments = CommandLine.arguments
+        if arguments.contains("--light") { return .light }
+        if arguments.contains("--dark") { return .dark }
+        return nil
+    }()
+
     var body: some Scene {
         Window("TopicScope", id: "main") {
             ContentView()
                 .environmentObject(model)
-                .preferredColorScheme(model.darkMode ? .dark : .light)
-                .frame(minWidth: 860, minHeight: 520)
+                .preferredColorScheme(Self.forcedScheme ?? (model.darkMode ? .dark : .light))
+                .frame(minWidth: 940, minHeight: 600)
                 .onAppear { autoConnectIfRequested() }
         }
-        .defaultSize(width: 1100, height: 720)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1240, height: 780)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .toolbar) {
@@ -25,6 +34,8 @@ struct TopicScopeApp: App {
                 Divider()
             }
             CommandMenu("Connection") {
+                Button("Explore the Demo") { model.startDemo() }
+                Divider()
                 Button("Disconnect") { model.disconnect() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])
                     .disabled(model.activeProfile == nil)
@@ -35,15 +46,20 @@ struct TopicScopeApp: App {
         }
     }
 
-    /// `--connect <profile name>` connects to a saved profile right after launch.
+    /// `--connect <profile name>` connects to a saved profile right after launch, and `--demo`
+    /// opens the made-up broker instead.
     private func autoConnectIfRequested() {
         let arguments = CommandLine.arguments
-        guard model.activeProfile == nil,
-              let flag = arguments.firstIndex(of: "--connect"), arguments.indices.contains(flag + 1),
-              let profile = model.profiles.first(where: { $0.name == arguments[flag + 1] })
-        else { return }
-        model.selectedProfileID = profile.id
-        model.connect(profile)
+        guard model.activeProfile == nil else { return }
+        if arguments.contains("--demo") {
+            model.startDemo()
+        } else if let flag = arguments.firstIndex(of: "--connect"), arguments.indices.contains(flag + 1),
+                  let profile = model.profiles.first(where: { $0.name == arguments[flag + 1] }) {
+            model.selectedProfileID = profile.id
+            model.connect(profile)
+        } else {
+            return
+        }
         if let flag = arguments.firstIndex(of: "--select"), arguments.indices.contains(flag + 1) {
             model.selectWhenAvailable(arguments[flag + 1])
         }
@@ -54,6 +70,12 @@ struct TopicScopeApp: App {
         }
         model.showDiff = arguments.contains("--diff")
         model.showSettings = arguments.contains("--show-settings")
+        if arguments.contains("--feed") { model.browserMode = .feed }
+        if let flag = arguments.firstIndex(of: "--tab"), arguments.indices.contains(flag + 1),
+           let tab = InspectorTab(rawValue: arguments[flag + 1]) {
+            model.inspectorTab = tab
+        }
+
         if let flag = arguments.firstIndex(of: "--search"), arguments.indices.contains(flag + 1) {
             model.search = arguments[flag + 1]
         }
